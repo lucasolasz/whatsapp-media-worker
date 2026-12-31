@@ -7,7 +7,7 @@ Primeiro cliente: a dashboard **ltech-automate-dashboard** (pasta irmã `../ltec
 ## Tecnologias e restrições
 
 - Node 22+, ES modules (`.mjs`), JavaScript puro, sem build e sem TypeScript.
-- Dependências: só `sharp` (imagem). Vídeo usa `ffmpeg`/`ffprobe` do sistema (`apk add ffmpeg` no `Dockerfile`).
+- Dependências: `sharp` (imagem) e `libheif-js` (abre HEIC: o `sharp` lê só o cabeçalho, sem o decodificador de HEVC). Vídeo usa `ffmpeg`/`ffprobe` do sistema (`apk add ffmpeg` no `Dockerfile`).
 - HTTP com `node:http`, sem framework. Antes de adicionar uma dependência, verificar se a biblioteca padrão resolve.
 - Deploy: container no Easypanel (Contabo) pelo `easypanel-schema.json` (origem GitHub + `Dockerfile`, `autoDeploy: false`). A mesma máquina roda WAHA e n8n.
 - Alternativa: template do Dokploy em `dokploy/` (`docker-compose.yml` que builda pela URL do Git + `template.toml`), importado em base64 no painel. Mudança de variável ou porta vale para os dois arquivos de deploy.
@@ -20,6 +20,7 @@ Primeiro cliente: a dashboard **ltech-automate-dashboard** (pasta irmã `../ltec
 | `src/token.mjs` | Validação do token HMAC (`verificarToken`) |
 | `src/conversoes.mjs` | Estado das conversões em memória, fila, entrega no destino (PUT) e retenção |
 | `src/conversao.mjs` | ffmpeg/sharp: formatos aceitos, parâmetros de saída, limites e mensagens de erro para o usuário |
+| `src/decodificador-heic.mjs` | Programa à parte que transforma HEIC em PNG, chamado por `conversao.mjs` |
 
 ## Contrato (não quebrar)
 
@@ -35,14 +36,16 @@ Sempre atualizar o `README.md`.
 - **Saída fixa:** JPEG para imagem, MP4 para vídeo. Quem chama assina o PUT com esse tipo antes da conversão, por isso o tipo de saída não pode depender do conteúdo.
 - **Vídeo:**
   - H.264 `main` + AAC, `yuv420p`: vídeo HDR/10-bit de iPhone vira 8-bit compatível.
+  - HDR (HLG ou PQ, visto pelo `color_transfer`) passa por `zscale` + `tonemap` depois da redução: sem isso sai com as cores lavadas. SDR não passa por esses filtros.
   - `+faststart`: miniatura e reprodução no WhatsApp.
   - Até 1280 px no maior lado e até 30 fps.
   - Bitrate calculado pela duração para caber em 15 MB, com teto de 2,5 Mbps e piso de 350 kbps. Abaixo do piso o vídeo é recusado ("longo demais", ~4 min).
   - `-maxrate` igual ao bitrate segura picos.
 - **Imagem:** `rotate()` aplica a orientação EXIF, `flatten` branco porque JPEG não tem transparência, até 1600 px, qualidade 80.
+- **HEIC:** reconhecido pelo conteúdo, não pelo `Content-Type` (um HEIC renomeado para `.jpg` também funciona). É aberto em outro processo, para uma foto maliciosa não derrubar o worker e a memória voltar no fim. Até 50 megapixels. O perfil de cor Display P3 é preservado até a conversão para JPEG.
 - **Limites do WhatsApp conferidos na saída:** 5 MB para imagem e 16 MB para vídeo. A dashboard confere de novo no bucket.
 - **Erros:** só `ErroMidia` leva mensagem ao usuário, em português e acionável. Qualquer outro erro vira mensagem genérica e o detalhe fica só no log.
-- **Processos:** sempre `spawn` sem shell, com argumentos em array, e com timeout.
+- **Processos:** sempre `spawn` sem shell, com argumentos em array, e com timeout. `ENTRADA_SEGURA` limita o ffmpeg e o ffprobe a arquivo local e contêiner de vídeo.
 
 ## Segurança
 
@@ -95,6 +98,11 @@ O projeto nasceu numa sessão com o Claude Code na dashboard, entre 2026-10-02 e
   - conferir o `readTimeout` do Traefik para uploads grandes (padrão de 60 s na v3);
   - na Vercel, `MEDIA_WORKER_URL` e `MEDIA_WORKER_SEGREDO`.
 
+## HEIC e HDR (2026-12-30)
+
+- Portados do `media-worker`. Testado na imagem Alpine (arm64, ffmpeg 9.1), com o container limitado a 1 GB: HEIC de 12 e 48 MP, HLG 4K e PQ 1080p de 4 s, vídeo em pé, WEBM, vídeo de 2min30 e arquivos inválidos. Pico de cerca de 760 MB, sem falta de memória.
+- Os arquivos HDR e os HEIC grandes foram gerados pelo ffmpeg. **Não testado:** foto e vídeo HDR gravados num iPhone.
+
 ## Princípios de desenvolvimento
 
 - Código, nomes, mensagens e comentários em português, no estilo do código existente.
@@ -109,4 +117,4 @@ O projeto nasceu numa sessão com o Claude Code na dashboard, entre 2026-10-02 e
   - Crie fixtures com o ffmpeg, por exemplo `-f lavfi -i testsrc2=size=1080x1920:rate=60 -c:v libx265 -pix_fmt yuv420p10le` para simular o HEVC do iPhone.
   - Confira a saída com `ffprobe` (codec, perfil, resolução, fps, `pix_fmt`, tamanho).
   - Cubra os erros: token inválido ou reusado, formato, tamanho, destino proibido, arquivo corrompido, vídeo longo, CORS.
-- O `Dockerfile` usa `node:22-alpine`. A versão do ffmpeg da imagem pode diferir da local, então mudanças em parâmetros do ffmpeg precisam ser testadas no container.
+- O `Dockerfile` usa `node:22-alpine` e falha no build se faltar `libx264` ou `zscale`. A versão do ffmpeg da imagem pode diferir da local, então mudanças em parâmetros do ffmpeg precisam ser testadas no container.

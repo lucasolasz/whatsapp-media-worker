@@ -1,7 +1,10 @@
 # Build a partir da raiz do repositório (no Easypanel, Build Path = /).
 FROM node:22-alpine
 
-RUN apk add --no-cache ffmpeg
+# As verificações derrubam o build se o ffmpeg vier sem H.264 ou sem a correção de HDR.
+RUN apk add --no-cache ffmpeg \
+ && ffmpeg -hide_banner -encoders | grep -q libx264 \
+ && ffmpeg -hide_banner -filters | grep -q zscale
 
 WORKDIR /app
 ENV NODE_ENV=production

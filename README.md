@@ -4,8 +4,8 @@ Converte qualquer imagem ou vídeo para o formato que o WhatsApp entrega em todo
 
 | Entrada | Saída |
 |---|---|
-| JPG, PNG, WEBP | JPEG, até 1600 px, com rotação EXIF aplicada e fundo branco no lugar de transparência (máx. 5 MB) |
-| MP4, MOV, WEBM (inclusive HEVC/HDR de iPhone) | MP4 H.264 main + AAC, até 1280 px, até 30 fps, `yuv420p`, `+faststart`, com bitrate calculado pela duração para caber em 15 MB (máx. 16 MB) |
+| JPG, PNG, WEBP, HEIC (foto do iPhone, até 50 megapixels) | JPEG, até 1600 px, com rotação EXIF aplicada e fundo branco no lugar de transparência (máx. 5 MB) |
+| MP4, MOV, WEBM (inclusive HEVC de iPhone; HDR sai com as cores convertidas para tela comum) | MP4 H.264 main + AAC, até 1280 px, até 30 fps, `yuv420p`, `+faststart`, com bitrate calculado pela duração para caber em 15 MB (máx. 16 MB) |
 
 Vídeo acima de cerca de 4 minutos é recusado: não cabe nos 16 MB com qualidade aceitável.
 
@@ -134,4 +134,4 @@ npm install
 SEGREDOS_TOKEN=dev CORS_ORIGENS=http://localhost:3000 npm start
 ```
 
-É preciso ter `ffmpeg` e `ffprobe` no `PATH`.
+É preciso ter `ffmpeg` (com o filtro `zscale`, usado nos vídeos HDR) e `ffprobe` no `PATH`.
